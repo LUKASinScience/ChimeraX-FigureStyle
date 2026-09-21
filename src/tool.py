@@ -176,7 +176,9 @@ class FigureStyleTool(ToolInstance):
 
         self.lighting_combo = QComboBox()
         self.lighting_combo.addItems(["default", "simple", "full", "soft", "gentle", "flat"])
-        self.lighting_combo.setToolTip("Lighting preset.")
+        self.lighting_combo.setEditable(True)
+        self.lighting_combo.setToolTip(
+            "Lighting preset. Comma-separate multiple modes, e.g. \"flat, soft\".")
         self._row(layout, "Lighting:", self.lighting_combo)
 
         self.lighting_shadows_check = QCheckBox()
@@ -339,6 +341,12 @@ class FigureStyleTool(ToolInstance):
         self.atom_style_combo.addItems(["ball", "sphere", "stick"])
         self.atom_style_combo.setToolTip("How atoms are drawn.")
         self._row(layout, "Style:", self.atom_style_combo)
+
+        self._section(layout, "Surface", "Molecular surface representation.")
+
+        self.show_surface_check = QCheckBox()
+        self.show_surface_check.setToolTip("Show molecular surface.")
+        self._row(layout, "Show surface:", self.show_surface_check)
 
         return widget
 
@@ -600,7 +608,8 @@ class FigureStyleTool(ToolInstance):
     def _refresh_presets(self):
         try:
             categories = list(self.session.presets.presets_by_category.keys())
-        except Exception:
+        except Exception as e:
+            self.session.logger.warning(f"FigureStyle: could not list preset categories: {e}")
             categories = []
         self.preset_category_combo.blockSignals(True)
         self.preset_category_combo.clear()
@@ -613,7 +622,8 @@ class FigureStyleTool(ToolInstance):
         cat = self.preset_category_combo.currentText()
         try:
             names = list(self.session.presets.presets_by_category.get(cat, []))
-        except Exception:
+        except Exception as e:
+            self.session.logger.warning(f"FigureStyle: could not list presets for '{cat}': {e}")
             names = []
         self.preset_name_combo.addItems(names)
 
@@ -662,6 +672,7 @@ class FigureStyleTool(ToolInstance):
         self.worm_check.setChecked(t.cartoon_worm)
         self.show_atoms_check.setChecked(t.show_atoms)
         self.atom_style_combo.setCurrentText(t.atom_style)
+        self.show_surface_check.setChecked(t.show_surface)
         self.width_spin.setValue(t.image_width)
         self.height_spin.setValue(t.image_height)
         self.supersample_combo.setCurrentText(str(t.supersample))
@@ -711,6 +722,7 @@ class FigureStyleTool(ToolInstance):
             cartoon_worm=self.worm_check.isChecked(),
             show_atoms=self.show_atoms_check.isChecked(),
             atom_style=self.atom_style_combo.currentText(),
+            show_surface=self.show_surface_check.isChecked(),
             color_mode=_COLOR_MODES[self.color_mode_combo.currentIndex()][0],
             color_single=self.color_single_edit.text().strip(),
             color_single_target=self.color_single_target_combo.currentData() or "",

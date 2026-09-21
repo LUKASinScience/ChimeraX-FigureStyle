@@ -4,8 +4,8 @@ message: >-
   cite it as below. Developed by Lukas W. Bauer, with AI-assisted development
   by Claude (Anthropic).
 title: ChimeraX-FigureStyle
-version: "1.0.0"
-date-released: "2026-08-27"
+version: "1.1.0"
+date-released: "2026-09-01"
 authors:
   - family-names: Bauer
     given-names: Lukas W.

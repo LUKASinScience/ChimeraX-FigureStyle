@@ -1,5 +1,8 @@
 # ChimeraX-FigureStyle
 
+![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
+![ChimeraX](https://img.shields.io/badge/ChimeraX-plugin-orange)
+
 You rewrite the same lighting, background, cartoon-style, and export commands for every figure?
 FigureStyle turns that into a one-click template: define lighting, per-secondary-structure cartoon
 style, coloring (including AlphaFold pLDDT), and export settings once, save it under a name, and
@@ -39,12 +42,13 @@ inside ChimeraX's own per-version data folder (via `chimerax.app_dirs.user_data_
 - Windows/Linux: the equivalent per-user ChimeraX data folder for your platform/version
 
 This means your templates **persist automatically across restarts** — close and reopen ChimeraX and
-they're still there, no action needed. The three built-ins (Publication White, Dark EMDB, Minimal
-Stick) are seeded automatically the first time the tool runs if that file doesn't exist yet.
+they're still there, no action needed. The five built-ins (Publication White, Dark EMDB, Minimal
+Stick, Minimal Ribbon, Minimal Surface) are seeded automatically the first time the tool runs if
+that file doesn't exist yet.
 
 ## Deleting a template
 
-Select it in the list and click **–**. The three built-in templates can't be deleted this way (to
+Select it in the list and click **–**. The five built-in templates can't be deleted this way (to
 avoid accidentally losing the starting points) — but they *can* be copied and the copy edited or
 deleted freely. There's no undo for deletion, so use **Export...** first (below) if you want a
 backup.
@@ -63,11 +67,23 @@ backup.
 
 ## CLI
 
+Templates are created and tuned in the GUI; once saved, every one is fully usable from the command
+line — in a `.cxc` script, ChimeraX run headlessly (`--nogui`), or driven by another tool.
+
 ```
+figurestyle list
+figurestyle info "Template Name"
 figurestyle apply "Template Name"
+figurestyle saveImage "Template Name" path/to/output.png
+figurestyle set "Template Name" bgColor #eeeeee showAtoms true atomStyle sphere
+figurestyle duplicate "Template Name" "New Name"
+figurestyle delete "Template Name"
 ```
-Applies a saved template's style to the current session from the ChimeraX command line — useful in
-scripts or when scripting a batch of figures yourself.
+`set` covers a practical subset of fields (`lighting`, `bgColor`, `transparentBg`, `silhouettes`,
+`silhouetteWidth`, `cameraMode`, `showCartoon`, `cartoonHelixMode`, `showAtoms`, `atomStyle`,
+`showSurface`, `colorMode`, `colorSingle`, `colorPalette`, `imageWidth`, `imageHeight`,
+`supersample`, `imageFormat`) — for anything more fine-grained, edit the template in the GUI. See
+[GUIDE.md](GUIDE.md#command-line) for details on each command.
 
 ## Notes
 

@@ -1,14 +1,14 @@
-from dataclasses import dataclass, asdict, replace, fields
 import json
 import pathlib
+from dataclasses import asdict, dataclass, fields, replace
 
 
 @dataclass
 class FigureStyleTemplate:
     name: str
 
-    # Lighting
-    lighting: str = "soft"            # "default" | "simple" | "full" | "soft" | "gentle" | "flat"
+    # Lighting: one mode, or comma-separated for multiple ("flat, soft")
+    lighting: str = "soft"
     lighting_shadows: bool = True
     lighting_intensity: float = 1.0
 
@@ -50,7 +50,10 @@ class FigureStyleTemplate:
     show_atoms: bool = False
     atom_style: str = "stick"         # "ball" | "sphere" | "stick"
 
-    # Coloring (V2) — structured, verified against the real ChimeraX command parser
+    # Surface
+    show_surface: bool = False
+
+    # Coloring
     color_mode: str = "none"          # "none" | "single" | "chain" | "bfactor" | "heteroatom" | "alphafold"
     color_single: str = "#ffff00"
     color_single_target: str = ""     # e.g. "#1/A"; empty = whole structure
@@ -72,51 +75,74 @@ class FigureStyleTemplate:
         arrows = "true" if self.cartoon_arrows else "false"
         arrows_helix = "true" if self.cartoon_arrows_helix else "false"
         worm = "true" if self.cartoon_worm else "false"
-        shadows = "true" if self.lighting_shadows else "false"
+
         cmds = [
-            f"lighting {self.lighting} shadows {shadows} intensity {self.lighting_intensity}",
             f"set bgColor {self.bg_color}",
             f"graphics silhouettes {sil} width {self.silhouette_width}",
             f"camera {'ortho' if self.camera_mode == 'ortho' else 'mono'}",
         ]
+
+        # Cartoon / Ribbon
         if self.show_cartoon:
+            cmds.append("cartoon")
             if self.cartoon_custom_style:
                 cmds.append(
                     f"cartoon style helix xsection {self.cartoon_helix_xsection} "
-                    f"width {self.cartoon_helix_width} thickness {self.cartoon_helix_thickness}")
+                    f"width {self.cartoon_helix_width} thickness {self.cartoon_helix_thickness}"
+                )
                 cmds.append(
                     f"cartoon style strand xsection {self.cartoon_strand_xsection} "
-                    f"width {self.cartoon_strand_width} thickness {self.cartoon_strand_thickness}")
+                    f"width {self.cartoon_strand_width} thickness {self.cartoon_strand_thickness}"
+                )
                 cmds.append(
                     f"cartoon style coil xsection {self.cartoon_coil_xsection} "
-                    f"thickness {self.cartoon_coil_thickness}")
+                    f"thickness {self.cartoon_coil_thickness}"
+                )
                 cmds.append(
                     f"cartoon style protein modeHelix {self.cartoon_helix_mode} "
                     f"sides {self.cartoon_sides} worm {worm} "
                     f"divisions {self.cartoon_divisions} radius {self.cartoon_radius} "
-                    f"barScale {self.cartoon_bar_scale} barSides {self.cartoon_bar_sides}")
+                    f"barScale {self.cartoon_bar_scale} barSides {self.cartoon_bar_sides}"
+                )
                 cmds.append(
                     f"cartoon style protein arrows {arrows} arrowsHelix {arrows_helix} "
-                    f"arrowScale {self.cartoon_arrow_scale}")
+                    f"arrowScale {self.cartoon_arrow_scale}"
+                )
             else:
-                # Explicitly restore ChimeraX's real per-type initial defaults — skipping the
-                # commands above isn't enough, since a previous apply may have already changed
-                # the style and nothing would undo it.
                 cmds.append(
-                    "cartoon style helix modeHelix default xsection oval width 2.0 thickness 0.4")
+                    "cartoon style helix modeHelix default xsection oval width 2.0 thickness 0.4"
+                )
                 cmds.append("cartoon style strand xsection rectangle width 2.0 thickness 0.4")
                 cmds.append("cartoon style coil xsection oval thickness 0.4")
                 cmds.append("cartoon style nucleic xsection rectangle width 2.0 thickness 0.4")
                 cmds.append(
                     "cartoon style protein sides 12 arrows true arrowsHelix false "
-                    "arrowScale 2.0 barScale 0.5 barSides 18 radius auto worm false")
+                    "arrowScale 2.0 barScale 0.5 barSides 18 radius auto worm false"
+                )
         else:
-            cmds.append("hide cartoon")
-        if not self.show_atoms:
-            cmds.append("hide atoms")
-        else:
+            cmds.append("hide cartoons")
+
+        # Atoms
+        if self.show_atoms:
             cmds.append("show atoms")
             cmds.append(f"style {self.atom_style}")
+        else:
+            cmds.append("hide atoms")
+
+        # Surface
+        if self.show_surface:
+            cmds.append("surface")
+        else:
+            cmds.append("hide surfaces")
+
+        # Lighting
+        shadows = "true" if self.lighting_shadows else "false"
+        for mode in self.lighting.split(","):
+            mode = mode.strip()
+            if mode:
+                cmds.append(f"lighting {mode} shadows {shadows} intensity {self.lighting_intensity}")
+
+        # Coloring
         if self.color_mode == "single":
             if self.color_single_target:
                 cmds.append(f"color {self.color_single_target} {self.color_single}")
@@ -128,15 +154,16 @@ class FigureStyleTemplate:
             key = "true" if self.bfactor_key else "false"
             cmds.append(
                 f"color bfactor palette {self.bfactor_palette} "
-                f"range {self.bfactor_min},{self.bfactor_max} key {key}")
+                f"range {self.bfactor_min},{self.bfactor_max} key {key}"
+            )
         elif self.color_mode == "heteroatom":
             cmds.append("color byhetero")
         elif self.color_mode == "alphafold":
             cmds.append("color bfactor palette alphafold range 0,100 key true")
+
         return cmds
 
     def export_cmd(self, path: str) -> str:
-        # JPEG has no alpha channel — never request transparency for it.
         transparent = "true" if (self.transparent_bg and self.image_format != "jpeg") else "false"
         return (f"save {path} width {self.image_width} height {self.image_height} "
                 f"supersample {self.supersample} transparentBackground {transparent}")
@@ -162,9 +189,11 @@ DEFAULT_TEMPLATES = [
         lighting="soft", bg_color="#ffffff", transparent_bg=True,
         silhouettes=True, silhouette_width=3.0,
         camera_mode="ortho",
+        show_cartoon=True,
         cartoon_helix_mode="tube",
         cartoon_arrows=True,
         show_atoms=False,
+        show_surface=False,
         image_width=2400, image_height=2400, supersample=4,
     ),
     FigureStyleTemplate(
@@ -172,21 +201,49 @@ DEFAULT_TEMPLATES = [
         lighting="full", bg_color="#1a1a1a", transparent_bg=False,
         silhouettes=False, silhouette_width=3.0,
         camera_mode="perspective",
+        show_cartoon=True,
         cartoon_helix_mode="tube",
         cartoon_helix_width=2.5, cartoon_helix_thickness=2.5,
         cartoon_strand_width=2.5, cartoon_strand_thickness=2.5,
         cartoon_coil_thickness=2.5,
         cartoon_arrows=False,
         show_atoms=False,
+        show_surface=False,
         image_width=2400, image_height=2400, supersample=4,
     ),
     FigureStyleTemplate(
         name="Minimal Stick",
-        lighting="simple", bg_color="#ffffff", transparent_bg=True,
+        lighting="flat, soft", bg_color="#ffffff", transparent_bg=True,
         silhouettes=False,
         camera_mode="perspective",
+        show_cartoon=False,
         show_atoms=True, atom_style="stick",
+        show_surface=False,
         image_width=1800, image_height=1800, supersample=2,
+    ),
+    FigureStyleTemplate(
+        name="Minimal Ribbon",
+        lighting="soft", lighting_shadows=False, bg_color="#ffffff", transparent_bg=False,
+        silhouettes=False, silhouette_width=1.0,
+        camera_mode="ortho",
+        show_cartoon=True,
+        cartoon_helix_thickness=0.4, cartoon_strand_thickness=0.4, cartoon_coil_thickness=0.4,
+        cartoon_arrows=True,
+        show_atoms=False,
+        show_surface=False,
+        image_width=2400, image_height=2400, supersample=4,
+    ),
+    FigureStyleTemplate(
+        name="Minimal Surface",
+        lighting="soft", lighting_shadows=False, bg_color="#ffffff", transparent_bg=False,
+        silhouettes=False, silhouette_width=1.0,
+        camera_mode="ortho",
+        show_cartoon=False,
+        cartoon_helix_thickness=0.4, cartoon_strand_thickness=0.4, cartoon_coil_thickness=0.4,
+        cartoon_arrows=True,
+        show_atoms=False,
+        show_surface=True,
+        image_width=2400, image_height=2400, supersample=4,
     ),
 ]
 
@@ -213,8 +270,6 @@ def import_templates(path) -> list[FigureStyleTemplate]:
         data = json.load(f)
     templates = []
     for entry in data:
-        # Drop stale keys from an older schema version instead of crashing — the plugin has
-        # renamed/removed fields before, and existing saved JSON shouldn't stop loading.
         filtered = {k: v for k, v in entry.items() if k in _FIELD_NAMES}
         templates.append(FigureStyleTemplate(**filtered))
     return templates

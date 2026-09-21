@@ -116,12 +116,59 @@ In **Templates I/O**:
 
 ## Command line
 
+Templates are created and tuned in the GUI; once saved, every one of them is fully usable from the
+command line — in a `.cxc` script, ChimeraX run headlessly (`--nogui`), or driven by another tool
+(including an LLM agent controlling ChimeraX).
+
+```
+figurestyle list
+```
+
+Lists all saved template names.
+
+```
+figurestyle info "Template Name"
+```
+
+Prints every field of a template as JSON — useful for inspecting what a template does before
+applying it.
+
 ```
 figurestyle apply "Template Name"
 ```
 
 Applies a saved template's style to the current session — useful in scripts or for styling many
 figures without opening the GUI each time.
+
+```
+figurestyle saveImage "Template Name" path/to/output.png
+```
+
+Applies the template and saves an image in one step.
+
+```
+figurestyle set "Template Name" bgColor #eeeeee showAtoms true atomStyle sphere
+```
+
+Changes one or more fields of an existing template and saves it. Covers the fields you'd tweak most
+often from a script: `lighting`, `bgColor`, `transparentBg`, `silhouettes`, `silhouetteWidth`,
+`cameraMode`, `showCartoon`, `cartoonHelixMode`, `showAtoms`, `atomStyle`, `showSurface`,
+`colorMode`, `colorSingle`, `colorPalette`, `imageWidth`, `imageHeight`, `supersample`,
+`imageFormat`. For anything beyond this set (fine-grained cartoon xsection/width/thickness per
+secondary-structure type, B-factor ranges, etc.), edit the template in the GUI.
+
+```
+figurestyle duplicate "Template Name" "New Name"
+```
+
+Copies a template under a new name — handy before `set` if you don't want to change the original.
+
+```
+figurestyle delete "Template Name"
+```
+
+Deletes a template (built-in templates are protected and can't be deleted this way — copy one with
+`duplicate` first).
 
 ## Citation
 

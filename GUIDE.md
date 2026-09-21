@@ -9,6 +9,12 @@ FigureStyle turns that into a one-click template: define lighting, per-secondary
 style, coloring (including AlphaFold pLDDT), and export settings once, save it under a name, and
 apply it to any structure — from the GUI or the command line.
 
+## Installation
+
+Install FigureStyle from the ChimeraX Toolshed:
+[cxtoolshed.rbvi.ucsf.edu/apps/chimeraxfigurestyle](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxfigurestyle)
+— or via **Tools → More Tools...** inside ChimeraX itself.
+
 ## Before you start: preparing your structure
 
 FigureStyle styles whatever's already open — it doesn't edit the structure itself. If you need to
@@ -19,6 +25,11 @@ plugin covers that step:
   <img src="docs/chopchopmf-icon.png" width="40" height="40" alt="ChopChopMF">
   <b>ChopChopMF</b>
 </a> — use it to get the structure into shape, then FigureStyle to style and export the figure.
+
+If you're working with AlphaFold models specifically — fetching, interpreting pLDDT, choosing
+between monomer/multimer — see the
+[AlphaFold Guide](https://github.com/LUKASinScience/AlphaFold-Guide); FigureStyle's AlphaFold pLDDT
+coloring mode (see [Coloring](#coloring) below) picks up where it leaves off.
 
 ## Finding it in ChimeraX
 
@@ -55,7 +66,8 @@ The Style tab's Cartoon section controls per-type helix/strand/coil shape:
 
 Renaming: change the **Name** field, then **Save** — a name collision asks whether to overwrite.
 
-The three built-in templates (Publication White, Dark EMDB, Minimal Stick) can't be overwritten or
+The five built-in templates (Publication White, Dark EMDB, Minimal Stick, Minimal Ribbon, Minimal
+Surface) can't be overwritten or
 deleted directly — copy one first if you want to build on it.
 
 ## Coloring
@@ -106,11 +118,52 @@ or **Run .cxc...** (`.cxc`) as above. Nothing's been submitted yet — be the fi
 
 ## Command line
 
+Templates are created and tuned in the GUI; once saved, every one of them is fully usable from the
+command line — in a `.cxc` script, ChimeraX run headlessly (`--nogui`), or driven by another tool
+(including an LLM agent controlling ChimeraX).
+
+```
+figurestyle list
+```
+Lists all saved template names.
+
+```
+figurestyle info "Template Name"
+```
+Prints every field of a template as JSON — useful for inspecting what a template does before
+applying it.
+
 ```
 figurestyle apply "Template Name"
 ```
 Applies a saved template's style to the current session — useful in scripts or for styling many
 figures without opening the GUI each time.
+
+```
+figurestyle saveImage "Template Name" path/to/output.png
+```
+Applies the template and saves an image in one step.
+
+```
+figurestyle set "Template Name" bgColor #eeeeee showAtoms true atomStyle sphere
+```
+Changes one or more fields of an existing template and saves it. Covers the fields you'd tweak most
+often from a script: `lighting`, `bgColor`, `transparentBg`, `silhouettes`, `silhouetteWidth`,
+`cameraMode`, `showCartoon`, `cartoonHelixMode`, `showAtoms`, `atomStyle`, `showSurface`,
+`colorMode`, `colorSingle`, `colorPalette`, `imageWidth`, `imageHeight`, `supersample`,
+`imageFormat`. For anything beyond this set (fine-grained cartoon xsection/width/thickness per
+secondary-structure type, B-factor ranges, etc.), edit the template in the GUI.
+
+```
+figurestyle duplicate "Template Name" "New Name"
+```
+Copies a template under a new name — handy before `set` if you don't want to change the original.
+
+```
+figurestyle delete "Template Name"
+```
+Deletes a template (built-in templates are protected and can't be deleted this way — copy one with
+`duplicate` first).
 
 ## Citation
 

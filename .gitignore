@@ -10,6 +10,7 @@ venv/
 build/
 dist/
 *.whl
+example.json
 
 # Zensical docs site build output (deployed via GitHub Actions, not committed)
 site/
@@ -21,6 +22,7 @@ site/
 # Claude Code local session state (machine-specific, not project docs)
 .claude/
 CLAUDE.md
+CLAUDE_shared.md
 
 # Local-only generated docs (never push)
 *.pdf

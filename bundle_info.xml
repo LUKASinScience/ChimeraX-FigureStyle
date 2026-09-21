@@ -1,4 +1,4 @@
-<BundleInfo name="ChimeraX-FigureStyle" version="1.0.0"
+<BundleInfo name="ChimeraX-FigureStyle" version="1.1.0"
             package="chimerax.figure_style"
             minSessionVersion="1" maxSessionVersion="1">
   <Author>Lukas W. Bauer (AI-assisted development by Claude, Anthropic)</Author>
@@ -14,7 +14,7 @@
     command line.
   </Description>
   <Categories>
-    <Category name="General"/>
+    <Category name="Depiction"/>
   </Categories>
   <DataFiles>
     <DataDir>icons</DataDir>
@@ -23,10 +23,22 @@
     <Dependency name="ChimeraX-Core" version=">=1.9"/>
   </Dependencies>
   <Classifiers>
-    <ChimeraXClassifier>ChimeraX :: Tool :: FigureStyle :: General ::
+    <ChimeraXClassifier>ChimeraX :: Tool :: FigureStyle :: Depiction ::
       Reusable named style templates for publication-ready figures</ChimeraXClassifier>
     <ChimeraXClassifier>ChimeraX :: Command :: figurestyle apply ::
       General :: Apply a named style template to the current session</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle list ::
+      General :: List FigureStyle template names</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle info ::
+      General :: Show a FigureStyle template's settings as JSON</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle duplicate ::
+      General :: Duplicate a FigureStyle template</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle delete ::
+      General :: Delete a FigureStyle template</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle saveImage ::
+      General :: Apply a FigureStyle template and save an image</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle set ::
+      General :: Change fields of an existing FigureStyle template</ChimeraXClassifier>
     <PythonClassifier>License :: OSI Approved :: MIT License</PythonClassifier>
   </Classifiers>
   <Providers manager="toolbar">
