@@ -9,9 +9,10 @@
   <Description>
     FigureStyle lets you define, save, and apply named visual style templates in
     ChimeraX. Templates store lighting, background, silhouettes, per-type cartoon
-    style, coloring (including AlphaFold pLDDT), and image export settings — set
-    up a look once, then apply it to any structure with one click or from the
-    command line.
+    style, coloring (including AlphaFold pLDDT), density-map display and image
+    export settings — set up a look once, then apply it to any structure with one
+    click or from the command line. Also films poses with style changes
+    (figurestyle movie) and draws and aligns symmetry axes.
   </Description>
   <Categories>
     <Category name="Depiction"/>

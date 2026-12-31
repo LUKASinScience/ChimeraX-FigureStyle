@@ -27,3 +27,6 @@ TOOLSHED.md
 
 # macOS
 .DS_Store
+
+# Teaser films
+examples/*.mp4

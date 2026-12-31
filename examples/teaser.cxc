@@ -1,0 +1,44 @@
+# FigureStyle teaser: hemoglobin (4hhb) in three templates, then a simulated map in three density templates.
+# Run in ChimeraX with a graphics window and internet (for "open 4hhb"):  open examples/teaser.cxc
+# Part 1: three templates in one film (each step: template | saved view | camera frames | pause)
+close session
+windowsize 720 540
+open 4hhb
+color #1 bychain
+figurestyle apply "Publication White"
+view
+zoom 0.7
+view name front
+turn y 120 center #1
+figurestyle apply "Dark EMDB"
+view
+zoom 0.9
+view name left
+turn y 120 center #1
+figurestyle apply "Minimal Surface"
+view
+zoom 0.7
+view name right
+figurestyle apply "Publication White"
+figurestyle movie "Publication White | front | 0 | 10; Dark EMDB | left | 50 | 8; Minimal Surface | right | 50 | 8; Publication White | front | 50 | 8" output teaser_part1.mp4 size 720,540 blend dissolve fade 12
+# Part 2: density map templates on a map simulated from the model, plus a simple mask
+close session
+open 4hhb
+color #1 bychain
+molmap #1 8
+volume threshold #2 minimum 0.1 set 0 maximum 0.1 setMaximum 1 modelId 3
+hide #3 models
+view
+zoom 0.7
+figurestyle apply "Cryo-EM Publication Surface" map #2 model #1
+movie record size 720,540
+turn y 3 60
+wait 60
+figurestyle apply "Mesh over Model" map #2 model #1
+turn y 3 60
+wait 60
+figurestyle apply "Mask overlay" map #2 map2 #3 model #1
+show #3 models
+turn y 3 60
+wait 60
+movie encode teaser_part2.mp4 framerate 25

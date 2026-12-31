@@ -1,14 +1,51 @@
-# ChimeraX-FigureStyle
+<p align="center">
+  <img src="docs/assets/logo.png" width="96" height="96" alt="FigureStyle logo" />
+</p>
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
-![ChimeraX](https://img.shields.io/badge/ChimeraX-plugin-orange)
+<h1 align="center">FigureStyle</h1>
 
-You rewrite the same lighting, background, cartoon-style, and export commands for every figure?
-FigureStyle turns that into a one-click template: define lighting, per-secondary-structure cartoon
-style, coloring (including AlphaFold pLDDT), and export settings once, save it under a name, and
-apply it to any structure — from the GUI or the command line.
+<p align="center">
+  Set up a figure style once, apply it to any structure.<br />
+  Lighting, cartoon, coloring, density maps, movies and export as named templates for UCSF ChimeraX.
+</p>
 
-**Full walkthrough with screenshots: [GUIDE.md](GUIDE.md) or [live Guide](https://lukasinscience.github.io/ChimeraX-FigureStyle/)  .**
+<p align="center">
+  <a href="LICENSE.txt"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg" /></a>
+  <img alt="ChimeraX plugin" src="https://img.shields.io/badge/ChimeraX-plugin-orange" />
+  <img alt="Version 1.3.0" src="https://img.shields.io/badge/version-1.3.0-informational.svg" />
+</p>
+
+<p align="center">
+  <a href="https://lukasinscience.github.io/ChimeraX-FigureStyle/"><img src="https://img.shields.io/badge/%F0%9F%93%96_Open_the_guide-2563eb?style=for-the-badge" alt="Open the guide" /></a>
+  <a href="https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxfigurestyle"><img src="https://img.shields.io/badge/%E2%AC%87_Install_from_the_Toolshed-059669?style=for-the-badge" alt="Install from the Toolshed" /></a>
+</p>
+
+<p align="center"><img src="docs/screenshots/teaser.gif" alt="FigureStyle teaser: hemoglobin 4hhb in Publication White, Dark EMDB and Minimal Surface, then a density map in Cryo-EM Publication Surface, Mesh over Model and Mask overlay" width="560" /></p>
+
+<p align="center"><sub>Teaser: PDB <a href="https://www.rcsb.org/structure/4hhb">4hhb</a> (human deoxyhemoglobin). The density maps are simulated from the model with <code>molmap #1 8</code> (8 Å) and the mask is a simple threshold of that map: illustrations, not experimental maps. Made with <code>examples/teaser.cxc</code>.</sub></p>
+
+> **New in 1.3.0: Movies.** Save camera poses, give each a template, and FigureStyle films them with the style cross-faded: `figurestyle movie "Publication White | front | 40 | 10; Dark EMDB | side | 40 | 10" output film.mp4`, or use the **Movie** tab. The tab is long, so scroll down inside the panel to find **Output**, **Browse...**, **Show command** and **Record movie**. [Read the guide](https://lukasinscience.github.io/ChimeraX-FigureStyle/guide/#movies-from-poses)
+>
+> **New in 1.3.0: Density maps and symmetry.** Five cryo-EM templates (surface, mesh, half maps, tomogram slice, mask overlay) and `figurestyle symaxes|symview|symalign` for C*n* and D*n* assemblies. [Read the guide](https://lukasinscience.github.io/ChimeraX-FigureStyle/guide/#density-maps)
+
+| <img src="docs/screenshots/tool-panel-style.png" alt="Template panel" /> | <img src="docs/screenshots/movie-tab-poses.png" alt="Movie tab with poses and steps" /> |
+|:---:|:---:|
+| Templates | Movie tab |
+| <img src="docs/screenshots/density-surface.png" alt="Density map surface" /> | <img src="docs/screenshots/density-mask-overlay.png" alt="Mask overlay" /> |
+| Density maps | Mask overlay |
+
+---
+
+## What you get
+
+- **Named style templates:** lighting, background, silhouettes, camera, cartoon shapes per helix, strand and coil, atoms and surfaces
+- **Coloring:** single color, by chain, B-factor, heteroatoms, AlphaFold pLDDT, colorblind-friendly palettes
+- **Density maps:** surface, mesh or image, threshold, zone, a second map as mask or half map, colored by local resolution
+- **Movies:** `figurestyle movie` and the **Movie** tab, with the style cross-faded or cut
+- **Symmetry axes:** `symaxes`, `symview`, `symalign` with a check that the assumed symmetry fits
+- **Export and reuse:** PNG, JPEG, TIFF; templates as JSON; any template as a standalone `.cxc` script; everything from the command line
+
+Try it: `open examples/teaser.cxc` in ChimeraX records the film above from PDB 4hhb.
 
 ## Installation
 
@@ -22,8 +59,8 @@ From a local checkout: `devel install /path/to/ChimeraX-FigureStyle user true`.
 - **Toolbar**: Graphics tab → Figure Style section → FigureStyle button, or
 - **Command line**: `ui tool show "FigureStyle"`
 
-The tool docks as a panel with a template list on the left and four tabs on the right: **Style**,
-**Coloring**, **Image Export**, **Templates I/O**.
+The tool docks as a panel with a template list on the left and five tabs on the right: **Style**,
+**Coloring**, **Image Export**, **Templates I/O**, **Movie**.
 
 ## Creating and editing a template
 
@@ -57,8 +94,8 @@ inside ChimeraX's own per-version data folder (via `chimerax.app_dirs.user_data_
 - Windows/Linux: the equivalent per-user ChimeraX data folder for your platform/version
 
 This means your templates **persist automatically across restarts** — close and reopen ChimeraX and
-they're still there, no action needed. The six built-ins (Publication White, Dark EMDB, Minimal
-Stick, Cryo-EM Local Resolution, Minimal Ribbon, Minimal Surface) are seeded automatically the first time the tool runs if
+they're still there, no action needed. The ten built-ins (Publication White, Dark EMDB, Minimal
+Stick, Minimal Ribbon, Minimal Surface and five density-map templates) are seeded automatically the first time the tool runs if
 that file doesn't exist yet. If you updated from an earlier version, your file already exists and the
 new **Cryo-EM Local Resolution** template is not added automatically: import
 [`community-templates/cryo-em-local-resolution.json`](community-templates/cryo-em-local-resolution.json)
@@ -66,7 +103,7 @@ new **Cryo-EM Local Resolution** template is not added automatically: import
 
 ## Deleting a template
 
-Select it in the list and click **–**. The six built-in templates can't be deleted this way (to
+Select it in the list and click **–**. The ten built-in templates can't be deleted this way (to
 avoid accidentally losing the starting points) — but they *can* be copied and the copy edited or
 deleted freely. There's no undo for deletion, so use **Export...** first (below) if you want a
 backup.

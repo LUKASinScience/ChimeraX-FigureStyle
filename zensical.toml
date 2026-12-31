@@ -11,7 +11,8 @@ repo_name = "LUKASinScience/ChimeraX-FigureStyle"
 edit_uri = "edit/main/docs/"
 
 nav = [
-  { "Guide" = "index.md" },
+  { "Home" = "index.md" },
+  { "Guide" = "guide.md" },
 ]
 
 # extra_css = ["stylesheets/extra.css"]

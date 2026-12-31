@@ -44,8 +44,8 @@ ui tool show "FigureStyle"
 
 ## The tool panel
 
-The tool docks as a panel: a template list on the left, four tabs on the right (**Style**,
-**Coloring**, **Image Export**, **Templates I/O**), and **Apply to Session** / **Save** always
+The tool docks as a panel: a template list on the left, five tabs on the right (**Style**,
+**Coloring**, **Image Export**, **Templates I/O**, **Movie**), and **Apply to Session** / **Save** always
 visible at the bottom.
 
 ![FigureStyle panel open on the Style tab](docs/screenshots/tool-panel-style.png)
@@ -66,8 +66,8 @@ The Style tab's Cartoon section controls per-type helix/strand/coil shape:
 
 Renaming: change the **Name** field, then **Save** — a name collision asks whether to overwrite.
 
-The six built-in templates (Publication White, Dark EMDB, Minimal Stick, Cryo-EM Local Resolution, Minimal Ribbon,
-Minimal Surface) can't be overwritten or
+The ten built-in templates (Publication White, Dark EMDB, Minimal Stick, Minimal Ribbon, Minimal Surface and the five
+density-map templates) can't be overwritten or
 deleted directly — copy one first if you want to build on it.
 
 ## Coloring
@@ -102,6 +102,13 @@ list and press **Add as steps**: each becomes one step `template | view | frames
 double-clicked to edit, and `-` as the template keeps the current style. **Record movie** then films the steps.
 
 ![Movie tab with four poses and four steps](screenshots/movie-tab-poses.png)
+
+!!! tip "The Movie tab is long: scroll down"
+    The Movie tab is taller than a small panel. After the **Poses** list and the **steps** list, scroll down
+    inside the panel to reach **Move frames**, **Pause frames**, **Style change**, **Dissolve frames**,
+    **Frame rate**, **Output**, and the buttons **Browse...**, **Show command** and **Record movie**. Drag the
+    panel's edge to make it taller, or float it (title-bar button) and enlarge the window, to see everything at once.
+
 
 The same from the command line (poses are made with `view name front`):
 
@@ -142,10 +149,9 @@ In **Templates I/O**:
    script.
 2. Send that file directly to whoever you want to share it with — they use **Import...** (or
    **Run .cxc...**) to load it in.
-3. To contribute it back for other users to discover, submit the `.json` or `.cxc` file either way:
-   - Open a [GitHub Issue or pull request](https://github.com/LUKASinScience/ChimeraX-FigureStyle/issues)
-     with the file attached, or
-   - Email it to **lukasinscience@gmail.com**
+3. To contribute it back for other users to discover, open a
+   [GitHub Issue or pull request](https://github.com/LUKASinScience/ChimeraX-FigureStyle/issues)
+   with the `.json` or `.cxc` file attached.
 
    Include a short description of what it's for. Accepted submissions get added to the
    [`community-templates/`](community-templates/) folder in the repo.

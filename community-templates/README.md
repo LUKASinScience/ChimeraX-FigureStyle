@@ -11,11 +11,8 @@ Download the `.json` (or `.cxc`) file, then in FigureStyle's **Templates I/O** t
 ## Submitting one
 
 Export your template (**Templates I/O → Export...** for `.json`, or **Save as .cxc...**) and send
-it one of two ways:
-
-- Open a [GitHub Issue](https://github.com/LUKASinScience/ChimeraX-FigureStyle/issues) or pull
-  request with the file attached, or
-- Email it to **lukasinscience@gmail.com**
+it by opening a [GitHub Issue](https://github.com/LUKASinScience/ChimeraX-FigureStyle/issues) or pull
+request with the file attached.
 
 Include a short description of what it's for. Accepted submissions get added to this folder.
 
