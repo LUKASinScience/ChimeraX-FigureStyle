@@ -67,6 +67,7 @@ class FigureStyleTool(ToolInstance):
         self.tool_window = MainToolWindow(self)
         self.templates = load_templates()
         self.current = None
+        self._loaded = None   # the form as filled from self.current, to notice unsaved edits
         self._build_ui()
         self.tool_window.manage("side")
 
@@ -831,7 +832,7 @@ class FigureStyleTool(ToolInstance):
 
     # --- template list handling ---
 
-    def _refresh_list(self):
+    def _refresh_list(self, name=None):
         self.list_widget.blockSignals(True)
         self.list_widget.clear()
         for t in self.templates:
@@ -839,14 +840,63 @@ class FigureStyleTool(ToolInstance):
         self.list_widget.blockSignals(False)
 
         if self.templates:
-            self.list_widget.setCurrentRow(0)
+            self._show(name or self.templates[0].name)
+        else:
+            self.current = None
+
+    def _show(self, name):
+        """Select the template `name` and fill the form with it."""
+        row = next((i for i, t in enumerate(self.templates) if t.name == name), 0)
+        self.list_widget.blockSignals(True)
+        self.list_widget.setCurrentRow(row)
+        self.list_widget.blockSignals(False)
+        self.current = self.templates[row]
+        self._populate_form(self.current)
+        self._loaded = self._form_to_template(self.current.name)
 
     def _on_select(self, row):
         if row < 0 or row >= len(self.templates):
             self.current = None
             return
-        self.current = self.templates[row]
-        self._populate_form(self.current)
+        name = self.templates[row].name
+        if self.current is not None and name != self.current.name and not self._may_leave():
+            self.list_widget.blockSignals(True)
+            self.list_widget.setCurrentRow([t.name for t in self.templates].index(self.current.name))
+            self.list_widget.blockSignals(False)
+            return
+        self._show(name)
+
+    def _dirty(self):
+        if self.current is None:
+            return False
+        try:
+            return (self.name_edit.text().strip() != self.current.name
+                    or self._form_to_template(self.current.name) != self._loaded)
+        except ValueError:
+            return True
+
+    def _may_leave(self):
+        """Ask before unsaved edits are lost. False = stay."""
+        if not self._dirty():
+            return True
+        builtin = self.current.name in _DEFAULT_NAMES
+        text = f"'{self.current.name}' has unsaved changes."
+        buttons = QMessageBox.Discard | QMessageBox.Cancel
+        if builtin:
+            text += " It is built in: use Copy to keep them. Discard?"
+        else:
+            buttons |= QMessageBox.Save
+        answer = QMessageBox.question(None, "FigureStyle", text, buttons, QMessageBox.Cancel)
+        if answer == QMessageBox.Save:
+            return self._on_save()
+        return answer == QMessageBox.Discard
+
+    def _form_or_warn(self, name):
+        try:
+            return self._form_to_template(name)
+        except ValueError as e:
+            QMessageBox.warning(None, "FigureStyle", str(e))
+            return None
 
     def _on_show_cartoon_toggled(self, checked):
         self.cartoon_custom_style_check.setEnabled(checked)
@@ -1085,11 +1135,13 @@ class FigureStyleTool(ToolInstance):
         return name
 
     def _on_add(self):
+        if not self._may_leave():
+            return
+        self.templates = load_templates()   # commands may have changed the file since the panel read it
         t = FigureStyleTemplate(name=self._unique_name("New Template"))
         self.templates.append(t)
         save_templates(self.templates)
-        self._refresh_list()
-        self.list_widget.setCurrentRow(len(self.templates) - 1)
+        self._refresh_list(t.name)
 
     def _on_export(self):
         path, _ = QFileDialog.getSaveFileName(
@@ -1102,41 +1154,53 @@ class FigureStyleTool(ToolInstance):
             QMessageBox.warning(None, "FigureStyle", f"Could not export: {e}")
 
     def _on_import(self):
+        if not self._may_leave():
+            return
         path, _ = QFileDialog.getOpenFileName(
             None, "Import Templates", "", "JSON Files (*.json)")
         if not path:
             return
+        rejected = []
         try:
-            imported = import_templates(path)
+            imported = import_templates(path, rejected)
         except Exception as e:
             QMessageBox.warning(None, "FigureStyle", f"Could not import: {e}")
             return
-        merged = {t.name: t for t in self.templates}
+        merged = {t.name: t for t in load_templates()}
         for t in imported:
             merged[t.name] = t
         self.templates = list(merged.values())
         save_templates(self.templates)
-        self._refresh_list()
+        self._refresh_list(self.current.name if self.current else None)
+        if rejected:
+            QMessageBox.warning(None, "FigureStyle", "Not imported:\n" + "\n".join(rejected))
 
     def _on_delete(self):
         if self.current is None:
             return
-        if self.current.name in _DEFAULT_NAMES:
+        name = self.current.name
+        if name in _DEFAULT_NAMES:
             QMessageBox.warning(None, "FigureStyle",
                                  "Built-in templates cannot be deleted.")
             return
-        self.templates = [t for t in self.templates if t is not self.current]
+        if QMessageBox.question(None, "FigureStyle", f"Delete the template '{name}'?",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.templates = [t for t in load_templates() if t.name != name]
         save_templates(self.templates)
         self._refresh_list()
 
     def _on_copy(self):
         if self.current is None:
             return
-        t = dataclasses.replace(self.current, name=self._unique_name(self.current.name + " copy"))
+        t = self._form_or_warn(self.current.name)   # copy what is on screen, unsaved edits included
+        if t is None:
+            return
+        self.templates = load_templates()
+        t.name = self._unique_name(self.current.name + " copy")
         self.templates.append(t)
         save_templates(self.templates)
-        self._refresh_list()
-        self.list_widget.setCurrentRow(len(self.templates) - 1)
+        self._refresh_list(t.name)
 
     def _pick_color(self, line_edit):
         from Qt.QtGui import QColor
@@ -1145,41 +1209,61 @@ class FigureStyleTool(ToolInstance):
             line_edit.setText(color.name())
 
     def _on_save(self):
+        """True if the form was saved."""
         if self.current is None:
-            return
+            return False
+        old_name = self.current.name
         new_name = self.name_edit.text().strip()
         if not new_name:
             QMessageBox.warning(None, "FigureStyle", "Name cannot be empty.")
-            return
-        if new_name == self.current.name and self.current.name in _DEFAULT_NAMES:
+            return False
+        if new_name == old_name and old_name in _DEFAULT_NAMES:
             QMessageBox.warning(
                 None, "FigureStyle",
                 "Built-in templates can't be overwritten — use Copy to make an editable duplicate first.")
-            return
-        if new_name != self.current.name and new_name in {t.name for t in self.templates}:
+            return False
+        updated = self._form_or_warn(new_name)
+        if updated is None:
+            return False
+        templates = load_templates()
+        on_disk = next((t for t in templates if t.name == old_name), None)
+        if on_disk is not None and on_disk != self.current:
+            if QMessageBox.question(
+                    None, "FigureStyle",
+                    f"'{old_name}' was changed outside this panel (e.g. 'figurestyle set'). Overwrite it?",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return False
+        if new_name != old_name and new_name in {t.name for t in templates}:
             resp = QMessageBox.question(
                 None, "FigureStyle",
                 f"A template named '{new_name}' already exists. Overwrite it?",
                 QMessageBox.Yes | QMessageBox.No)
             if resp != QMessageBox.Yes:
-                return
-            self.templates = [t for t in self.templates if t.name != new_name]
-        updated = self._form_to_template(new_name)
-        idx = self.templates.index(self.current)
-        self.templates[idx] = updated
-        self.current = updated
-        save_templates(self.templates)
-        self._refresh_list()
-        self.list_widget.setCurrentRow(min(idx, len(self.templates) - 1))
+                return False
+            templates = [t for t in templates if t.name != new_name]
+        idx = next((i for i, t in enumerate(templates) if t.name == old_name), None)
+        if idx is None:
+            templates.append(updated)
+        else:
+            templates[idx] = updated
+        self.templates = templates
+        save_templates(templates)
+        self._refresh_list(new_name)
+        return True
 
     def _on_apply(self):
         name = self.current.name if self.current else "Untitled"
-        t = self._form_to_template(name).resolve_for_session(self.session)
+        t = self._form_or_warn(name)
+        if t is None:
+            return
+        t = t.resolve_for_session(self.session)
         run_commands(self.session, t.to_cxc())
 
     def _on_save_image(self):
         name = self.current.name if self.current else "Untitled"
-        t = self._form_to_template(name)
+        t = self._form_or_warn(name)
+        if t is None:
+            return
         ext = _FORMAT_EXTENSIONS.get(t.image_format, "png")
         path, _ = QFileDialog.getSaveFileName(
             None, "Save Image", f"{name}.{ext}", f"Images (*.{ext})")
@@ -1196,7 +1280,9 @@ class FigureStyleTool(ToolInstance):
 
     def _on_save_cxc(self):
         name = self.current.name if self.current else "Untitled"
-        t = self._form_to_template(name)
+        t = self._form_or_warn(name)
+        if t is None:
+            return
         path, _ = QFileDialog.getSaveFileName(
             None, "Save as .cxc", f"{name}.cxc", "ChimeraX Scripts (*.cxc)")
         if not path:

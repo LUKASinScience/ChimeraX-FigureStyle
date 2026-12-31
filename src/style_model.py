@@ -1,5 +1,7 @@
 import json
+import math
 import pathlib
+import shutil
 from dataclasses import asdict, dataclass, fields, replace
 
 # Perceptually uniform, colorblind-friendly palettes. ChimeraX (1.11) doesn't ship these by
@@ -12,6 +14,16 @@ NAMED_PALETTES = {
     "plasma": "#0d0887:#4c02a1:#7e03a8:#aa2395:#cc4778:#e66c5c:#f89540:#fdc527:#f0f921",
     "inferno": "#000004:#210c4a:#57106e:#8a226a:#bc3754:#e45a31:#f98e09:#f9cb35:#fcffa4",
 }
+
+
+# Atom specs stay one word: with a space, a second keyword could ride along (`volume #1 save <file>`).
+_SPEC_FIELDS = {"map_target", "map_sample", "map2_target", "map_zone_model", "color_single_target"}
+
+
+def check_output_path(path: str):
+    """ChimeraX splits a command line at ';' even inside quotes, so such a file name cannot be passed on."""
+    if ";" in path or "\n" in path:
+        raise ValueError("File names with ';' cannot be saved by ChimeraX: " + path)
 
 
 def run_commands(session, commands) -> list:
@@ -126,6 +138,29 @@ class FigureStyleTemplate:
     image_height: int = 2400
     supersample: int = 4              # 1 | 2 | 4 | 8
     image_format: str = "png"         # "png" | "jpeg" | "tiff"
+
+    def __post_init__(self):
+        """Values end up inside ChimeraX command lines, and templates come from shared JSON files:
+        ';' or a line break would start a second command."""
+        for f in fields(self):
+            v = getattr(self, f.name)
+            if f.type is str:
+                if isinstance(v, (int, float)) and f.name == "cartoon_radius":
+                    v = str(v)
+                    setattr(self, f.name, v)
+                ok = isinstance(v, str) and (f.name == "name" or not any(c == ";" or ord(c) < 32 for c in v))
+                if ok and f.name in _SPEC_FIELDS:
+                    ok = not any(c.isspace() for c in v.strip())
+            elif f.type is bool:
+                ok = v in (True, False)
+            else:
+                ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                if ok and f.type is int:
+                    ok = v == int(v)
+                    if ok:
+                        setattr(self, f.name, int(v))
+            if not ok:
+                raise ValueError(f"invalid value for {f.name}: {v!r}")
 
     def to_cxc(self) -> list[str]:
         """Return list of ChimeraX commands that apply this template."""
@@ -257,6 +292,7 @@ class FigureStyleTemplate:
         return cmds
 
     def export_cmd(self, path: str) -> str:
+        check_output_path(path)
         transparent = "true" if (self.transparent_bg and self.image_format != "jpeg") else "false"
         return (f"save {path} width {self.image_width} height {self.image_height} "
                 f"supersample {self.supersample} transparentBackground {transparent}")
@@ -414,13 +450,19 @@ def export_templates(templates: list[FigureStyleTemplate], path) -> None:
 _FIELD_NAMES = {f.name for f in fields(FigureStyleTemplate)}
 
 
-def import_templates(path) -> list[FigureStyleTemplate]:
+def import_templates(path, rejected: list = None) -> list[FigureStyleTemplate]:
+    """Templates from a JSON file. Invalid entries are left out and described in `rejected`."""
     with open(path) as f:
         data = json.load(f)
     templates = []
     for entry in data:
-        filtered = {k: v for k, v in entry.items() if k in _FIELD_NAMES}
-        templates.append(FigureStyleTemplate(**filtered))
+        try:
+            filtered = {k: v for k, v in entry.items() if k in _FIELD_NAMES}
+            templates.append(FigureStyleTemplate(**filtered))
+        except (AttributeError, TypeError, ValueError) as exc:
+            if rejected is not None:
+                name = entry.get("name", "?") if isinstance(entry, dict) else "?"
+                rejected.append(f"'{name}': {exc}")
     return templates
 
 
@@ -429,7 +471,10 @@ def load_templates() -> list[FigureStyleTemplate]:
     if not path.exists():
         save_templates(DEFAULT_TEMPLATES)
         return list(DEFAULT_TEMPLATES)
-    templates = import_templates(path)
+    rejected = []
+    templates = import_templates(path, rejected)
+    if rejected:   # keep the original: the next save writes only the valid entries
+        shutil.copyfile(path, path.with_suffix(".rejected.json"))
     have = {t.name for t in templates}
     missing = [t for t in MAP_TEMPLATES if t.name not in have]
     if missing:

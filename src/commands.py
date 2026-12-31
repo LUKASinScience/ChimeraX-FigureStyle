@@ -4,6 +4,14 @@ import json
 from chimerax.core.commands import BoolArg, CmdDesc, EnumOf, FloatArg, Int2Arg, IntArg, SaveFileNameArg, StringArg, register
 
 
+def _replace(template, updates):
+    from chimerax.core.errors import UserError
+    try:
+        return dataclasses.replace(template, **updates)
+    except ValueError as exc:
+        raise UserError(f"FigureStyle: {exc}")
+
+
 def figurestyle_apply(session, name, map=None, map2=None, sample=None, model=None):
     """map/map2/sample/model override the template's map_target / map2_target / map_sample / map_zone_model
     (so reliontree can apply a map template to whatever model ids it just opened)."""
@@ -17,7 +25,7 @@ def figurestyle_apply(session, name, map=None, map2=None, sample=None, model=Non
     over = {k: v for k, v in (("map_target", map), ("map2_target", map2), ("map_sample", sample),
                               ("map_zone_model", model)) if v}
     if over:
-        t = dataclasses.replace(t, **over)
+        t = _replace(t, over)
     from .style_model import run_commands
     run_commands(session, t.to_cxc())
 
@@ -97,15 +105,20 @@ register("figurestyle delete", delete_desc, figurestyle_delete)
 
 def figurestyle_save_image(session, name, path):
     from .style_model import load_templates
-    from chimerax.core.commands import run
+    from chimerax.core.commands import run, quote_if_necessary
     templates = {t.name: t for t in load_templates()}
     if name not in templates:
         session.logger.error(f"FigureStyle: no template named '{name}'")
         return
     t = templates[name].resolve_for_session(session)
     from .style_model import run_commands
+    try:
+        save = t.export_cmd(quote_if_necessary(path))   # before the style is applied
+    except ValueError as exc:
+        from chimerax.core.errors import UserError
+        raise UserError(f"FigureStyle: {exc}")
     run_commands(session, t.to_cxc())
-    run(session, t.export_cmd(path))
+    run(session, save)
 
 
 save_image_desc = CmdDesc(
@@ -118,7 +131,7 @@ def figurestyle_movie(session, steps, output=None, frames=60, pause=0, blend="di
                       supersample=1, size=None, dry_run=False, json_file=None):
     """Film from steps `template | view | frames | pause; ...` (see movie_plan.py). Views are saved with `view name X`."""
     from . import jsonout, movie_plan as mp
-    from .style_model import load_templates, run_commands
+    from .style_model import load_templates, run_commands, check_output_path
     from chimerax.core.commands import run, quote_if_necessary
     from chimerax.core.errors import UserError
     try:
@@ -130,6 +143,7 @@ def figurestyle_movie(session, steps, output=None, frames=60, pause=0, blend="di
             raise ValueError("; ".join(errors))
         ops = mp.plan(parsed, frames, pause, blend, fade)
         mp.check_size(size)
+        check_output_path(output or "")
     except ValueError as exc:
         jsonout.write(json_file, "figurestyle movie", error=str(exc))
         raise UserError("FigureStyle movie: %s" % exc)
@@ -162,7 +176,14 @@ def figurestyle_movie(session, steps, output=None, frames=60, pause=0, blend="di
                 run(session, "movie crossfade %d" % op[1])
         run(session, "movie encode %s framerate %d" % (quote_if_necessary(output), fps))
     except Exception as exc:
-        run(session, "movie abort")
+        # A recorder left behind blocks every later recording. `movie abort` only stops a running
+        # encoder (and raises otherwise), `movie reset` discards the recorder. Keep the first error.
+        movie = getattr(session, "movie", None)
+        if movie is not None:
+            try:
+                run(session, "movie abort" if movie.encoder else "movie reset")
+            except Exception as cleanup:
+                session.logger.warning("FigureStyle movie: could not clean up the recording: %s" % cleanup)
         jsonout.write(json_file, "figurestyle movie", error=str(exc))
         raise
     finally:
@@ -218,7 +239,7 @@ def figurestyle_set(session, name, **kw):
     if not updates:
         session.logger.warning("FigureStyle: no fields given to 'figurestyle set'")
         return
-    templates[idx] = dataclasses.replace(templates[idx], **updates)
+    templates[idx] = _replace(templates[idx], updates)
     save_templates(templates)
     session.logger.info(f"FigureStyle: updated '{name}' ({', '.join(updates)})")
 
