@@ -19,10 +19,6 @@ site/
 .vscode/
 .idea/
 
-# Claude Code local session state (machine-specific, not project docs)
-.claude/
-CLAUDE.md
-CLAUDE_shared.md
 
 # Local-only generated docs (never push)
 *.pdf

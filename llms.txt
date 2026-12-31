@@ -1,0 +1,3 @@
+# FigureStyle
+> ChimeraX bundle: JSON figure style templates (incl. density-map display), symmetry-axis tools and `figurestyle movie`.
+- [SKILL.md](SKILL.md): commands (apply, symmetry, movie, JSON) and headless limits

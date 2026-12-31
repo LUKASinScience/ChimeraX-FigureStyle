@@ -71,6 +71,46 @@ Pick a **Color mode**: None, Single color (optionally restricted to one open cha
 (rainbow palette), By B-factor (with a color key), By heteroatom, or AlphaFold pLDDT — colors
 ligands/waters and the whole structure by AlphaFold's own confidence scale automatically.
 
+## Density maps
+
+A template can also display a density map: surface, mesh or image style, a threshold in standard deviations (`sd`),
+RMS or an absolute value, color, transparency, hiding small dust pieces, a zone around a model, and a second map
+(a mask or a half map). The built-in templates *Cryo-EM Publication Surface*, *Mesh over Model*, *Half-map comparison*,
+*Tomogram slice* and *Mask overlay* are starting points. Put a template on given models with
+`figurestyle apply "Mesh over Model" map #2 model #1` (`map2 #3` for a second map).
+
+![Cryo-EM Publication Surface](screenshots/density-surface.png)
+![Mesh over Model](screenshots/density-mesh-over-model.png)
+![Mask overlay](screenshots/density-mask-overlay.png)
+
+*Illustration only: a map simulated from PDB 4hhb at 6 Å (`molmap`), and a soft mask made with InstantMap's
+`instantmap mask`. The thresholds in the templates are starting points: choose the level per map and state it in
+the figure legend.*
+
+## Movies from poses
+
+The **Movie** tab turns a few camera positions and templates into a film. A *pose* is a plain ChimeraX named view
+(camera and model positions): turn the scene, type a name, press **Save current pose**. Select several poses in the
+list and press **Add as steps**: each becomes one step `template | view | frames | pause`. Steps can be dragged,
+double-clicked to edit, and `-` as the template keeps the current style. **Record movie** then films the steps.
+
+![Movie tab with four poses and four steps](screenshots/movie-tab-poses.png)
+
+The same from the command line (poses are made with `view name front`):
+
+```
+figurestyle movie "Publication White | front | 40 | 10; Minimal Surface | side | 40 | 10" output film.mp4
+figurestyle movie "..." dryRun true jsonFile plan.json    # only plan: steps, frame count
+```
+Options: `frames` and `pause` (defaults for steps), `blend dissolve|cut`, `fade`, `fps`, `supersample`. With
+`blend dissolve` (default) a change of style is cross-faded (`movie crossfade`) while the camera stands still; `cut`
+switches halfway through the move. Rendering needs a normal ChimeraX window (not `--nogui`); do not move or resize the
+graphics window while recording. The mp4 is finished shortly after the command returns (ffmpeg runs in the background).
+
+![Example film, PDB 4hhb](screenshots/movie-demo-4hhb.gif)
+
+*Illustration only: PDB 4hhb, four poses and four templates.*
+
 ## Image export
 
 Set width/height/supersample/format (PNG, JPEG, TIFF), then click **Save Image...** to render the
@@ -169,6 +209,11 @@ figurestyle delete "Template Name"
 
 Deletes a template (built-in templates are protected and can't be deleted this way — copy one with
 `duplicate` first).
+
+```
+figurestyle movie "Template | view | frames | pause; ..." output film.mp4
+```
+Records a film from steps (see [Movies from poses](#movies-from-poses)).
 
 ## Citation
 

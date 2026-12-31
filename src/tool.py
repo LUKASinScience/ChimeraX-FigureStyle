@@ -6,14 +6,14 @@ from chimerax.ui import MainToolWindow
 
 from Qt.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QGroupBox, QScrollArea, QWidget, QSizePolicy,
-    QListWidget, QPushButton, QLabel, QLineEdit, QTabWidget, QStackedWidget,
+    QListWidget, QListWidgetItem, QAbstractItemView, QInputDialog, QPushButton, QLabel, QLineEdit, QTabWidget, QStackedWidget,
     QComboBox, QCheckBox, QDoubleSpinBox, QSpinBox, QColorDialog,
     QMessageBox, QFileDialog,
 )
 from Qt.QtCore import Qt, QSize
 
 from .style_model import (
-    FigureStyleTemplate, DEFAULT_TEMPLATES, load_templates, save_templates,
+    FigureStyleTemplate, DEFAULT_TEMPLATES, NAMED_PALETTES, load_templates, run_commands, save_templates,
     export_templates, import_templates,
 )
 
@@ -28,8 +28,9 @@ _COLOR_MODES = [
     ("alphafold", "AlphaFold pLDDT"),
 ]
 
-_CHAIN_PALETTES = ["pastel2-4", "rainbow", "spectral-11", "set1-9"]
-_BFACTOR_PALETTES = ["blue:white:red", "blue:red:yellow", "grayscale", "cyan:yellow:maroon"]
+_CHAIN_PALETTES = ["pastel2-4", "rainbow", "spectral-11", "set1-9", "viridis", "cividis"]
+_BFACTOR_PALETTES = ["blue:white:red", "blue:red:yellow", "grayscale", "cyan:yellow:maroon",
+                     "viridis", "cividis", "magma", "plasma", "inferno"]
 _FORMAT_EXTENSIONS = {"png": "png", "jpeg": "jpg", "tiff": "tiff"}
 
 _LABEL_WIDTH = 120
@@ -150,6 +151,7 @@ class FigureStyleTool(ToolInstance):
         self.tabs.addTab(make_scrollable(self._build_coloring_tab()), "Coloring")
         self.tabs.addTab(make_scrollable(self._build_export_tab()), "Image Export")
         self.tabs.addTab(make_scrollable(self._build_import_export_tab()), "Templates I/O")
+        self.tabs.addTab(make_scrollable(self._build_movie_tab()), "Movie")
 
         # --- Persistent actions: sibling of the tabs, always visible ---
         action_row = QHBoxLayout()
@@ -474,6 +476,100 @@ class FigureStyleTool(ToolInstance):
         af_page.setWordWrap(True)
         self.color_stack.addWidget(af_page)
 
+        # Density map coloring: independent of the molecule color mode above
+        map_box = QGroupBox("Density map coloring")
+        map_layout = QVBoxLayout(map_box)
+        hint = QLabel("Color a map's surface by the values of a second map, e.g. a local-resolution map "
+                      "(ChimeraX: color sample). Applied after the coloring above.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: gray; font-size: 11px;")
+        map_layout.addWidget(hint)
+        self.map_color_check = QCheckBox()
+        self._row(map_layout, "Enable:", self.map_color_check)
+        self.map_target_edit = QLineEdit()
+        self.map_target_edit.setPlaceholderText("#1")
+        self.map_target_edit.setToolTip("Map whose surface gets colored, as a ChimeraX model spec.")
+        self._row(map_layout, "Map to color:", self.map_target_edit)
+        self.map_sample_edit = QLineEdit()
+        self.map_sample_edit.setPlaceholderText("#2")
+        self.map_sample_edit.setToolTip("Map whose values are sampled onto that surface (e.g. local resolution).")
+        self._row(map_layout, "Values from:", self.map_sample_edit)
+        self.map_palette_combo = QComboBox()
+        self.map_palette_combo.setEditable(True)
+        self.map_palette_combo.addItems(list(NAMED_PALETTES) + ["rainbow", "blue:white:red", "grayscale"])
+        self.map_palette_combo.setToolTip("A named palette or any ChimeraX palette string (colon-separated colors).")
+        self._row(map_layout, "Palette:", self.map_palette_combo)
+        self.map_range_edit = QLineEdit()
+        self.map_range_edit.setPlaceholderText("min,max (empty = automatic)")
+        self.map_range_edit.setToolTip("Value range in the sampled map's units, e.g. 2.5,6 for local resolution in A.")
+        self._row(map_layout, "Range:", self.map_range_edit)
+        self.map_key_check = QCheckBox()
+        self.map_key_check.setToolTip("Show color legend.")
+        self._row(map_layout, "Show key:", self.map_key_check)
+        layout.addWidget(map_box)
+
+        disp_box = QGroupBox("Density map display")
+        disp = QVBoxLayout(disp_box)
+        hint2 = QLabel("Surface/mesh/image, threshold, transparency and a zone around a model. A threshold is a starting "
+                       "point: set it per map and state it in the figure legend.")
+        hint2.setWordWrap(True)
+        disp.addWidget(hint2)
+        self.map_show_check = QCheckBox()
+        self._row(disp, "Enable:", self.map_show_check)
+        self.map_style_combo = QComboBox()
+        self.map_style_combo.addItems(["surface", "mesh", "image"])
+        self._row(disp, "Style:", self.map_style_combo)
+        self.map_level_mode_combo = QComboBox()
+        self.map_level_mode_combo.addItems(["sd", "rms", "level"])
+        self.map_level_mode_combo.setToolTip("sd: standard deviations from the mean; rms: from zero; level: absolute value.")
+        self._row(disp, "Threshold unit:", self.map_level_mode_combo)
+        self.map_level_spin = QDoubleSpinBox()
+        self.map_level_spin.setRange(-1e6, 1e6)
+        self.map_level_spin.setDecimals(4)
+        self._row(disp, "Threshold:", self.map_level_spin)
+        self.map_color_edit = QLineEdit()
+        self._row(disp, "Color:", self.map_color_edit)
+        self.map_transp_spin = QDoubleSpinBox()
+        self.map_transp_spin.setRange(0.0, 1.0)
+        self.map_transp_spin.setSingleStep(0.1)
+        self._row(disp, "Transparency:", self.map_transp_spin)
+        self.map_bright_spin = QDoubleSpinBox()
+        self.map_bright_spin.setRange(0.0, 10.0)
+        self.map_bright_spin.setSingleStep(0.1)
+        self._row(disp, "Brightness:", self.map_bright_spin)
+        self.map_square_check = QCheckBox()
+        self._row(disp, "Square mesh:", self.map_square_check)
+        self.map_dust_spin = QDoubleSpinBox()
+        self.map_dust_spin.setRange(0.0, 1000.0)
+        self.map_dust_spin.setToolTip("Hide surface pieces smaller than this size (A). 0 = off.")
+        self._row(disp, "Hide dust (size):", self.map_dust_spin)
+        self.map_zone_edit = QLineEdit()
+        self.map_zone_edit.setPlaceholderText("model spec, e.g. #2 (empty = off)")
+        self._row(disp, "Zone around model:", self.map_zone_edit)
+        self.map_zone_range_spin = QDoubleSpinBox()
+        self.map_zone_range_spin.setRange(0.0, 100.0)
+        self._row(disp, "Zone range (A):", self.map_zone_range_spin)
+        self.map2_target_edit = QLineEdit()
+        self.map2_target_edit.setPlaceholderText("second map, e.g. #2: mask or half map (empty = off)")
+        self._row(disp, "Second map:", self.map2_target_edit)
+        self.map2_style_combo = QComboBox()
+        self.map2_style_combo.addItems(["surface", "mesh", "image"])
+        self._row(disp, "Second style:", self.map2_style_combo)
+        self.map2_level_mode_combo = QComboBox()
+        self.map2_level_mode_combo.addItems(["sd", "rms", "level"])
+        self._row(disp, "Second unit:", self.map2_level_mode_combo)
+        self.map2_level_spin = QDoubleSpinBox()
+        self.map2_level_spin.setRange(-1e6, 1e6)
+        self.map2_level_spin.setDecimals(4)
+        self._row(disp, "Second threshold:", self.map2_level_spin)
+        self.map2_color_edit = QLineEdit()
+        self._row(disp, "Second color:", self.map2_color_edit)
+        self.map2_transp_spin = QDoubleSpinBox()
+        self.map2_transp_spin.setRange(0.0, 1.0)
+        self.map2_transp_spin.setSingleStep(0.1)
+        self._row(disp, "Second transparency:", self.map2_transp_spin)
+        layout.addWidget(disp_box)
+
         self._refresh_chain_targets()
         return widget
 
@@ -538,6 +634,200 @@ class FigureStyleTool(ToolInstance):
         self._refresh_presets()
 
         return widget
+
+    def _build_movie_tab(self):
+        widget, outer = self._panel()
+        self._section(outer, "Movie from scenes",
+                      "Each step = template | view | frames | pause (double-click a step to edit; '-' keeps the style). "
+                      "Save poses (camera + model positions = ChimeraX named views), select some, add them as steps.")
+
+        pose_row = QHBoxLayout()
+        pose_row.setSpacing(4)
+        self.pose_name_edit = QLineEdit()
+        self.pose_name_edit.setPlaceholderText("pose name, e.g. front")
+        self.pose_save_btn = QPushButton("Save current pose")
+        self.pose_save_btn.setToolTip("Same as 'view name <name>'; poses are stored in the session.")
+        pose_row.addWidget(self.pose_name_edit, 1)
+        pose_row.addWidget(self.pose_save_btn)
+        outer.addLayout(pose_row)
+
+        self.pose_list = QListWidget()
+        self.pose_list.setMinimumHeight(100)
+        self.pose_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.pose_list.setToolTip("All named views. Double-click to jump to a pose (preview).")
+        outer.addWidget(self.pose_list)
+        pose_btns = QHBoxLayout()
+        pose_btns.setSpacing(4)
+        self.pose_show_btn = QPushButton("Show")
+        self.pose_rename_btn = QPushButton("Rename")
+        self.pose_delete_btn = QPushButton("Delete")
+        self.pose_refresh_btn = QPushButton("Refresh")
+        self.pose_refresh_btn.setToolTip("Re-read the named views (e.g. after 'view name' on the command line).")
+        self.pose_add_btn = QPushButton("Add as steps")
+        self.pose_add_btn.setToolTip("One step per selected pose, with the selected template and the frames/pause below.")
+        for b in (self.pose_show_btn, self.pose_rename_btn, self.pose_delete_btn, self.pose_refresh_btn, self.pose_add_btn):
+            pose_btns.addWidget(b)
+        outer.addLayout(pose_btns)
+
+        self.movie_steps = QListWidget()
+        self.movie_steps.setDragDropMode(QAbstractItemView.InternalMove)
+        self.movie_steps.setMinimumHeight(140)
+        self.movie_steps.setToolTip("template | view | frames | pause")
+        outer.addWidget(self.movie_steps)
+
+        add_row = QHBoxLayout()
+        add_row.setSpacing(4)
+        self.movie_add_btn = QPushButton("Add current view as step")
+        self.movie_add_btn.setToolTip("Saves the camera as a named view and adds a step with the selected template.")
+        self.movie_del_btn = QPushButton("Remove")
+        self.movie_up_btn = QPushButton("Up")
+        self.movie_down_btn = QPushButton("Down")
+        for b in (self.movie_add_btn, self.movie_del_btn, self.movie_up_btn, self.movie_down_btn):
+            add_row.addWidget(b)
+        outer.addLayout(add_row)
+
+        self.movie_frames_spin = QSpinBox()
+        self.movie_frames_spin.setRange(0, 2000)
+        self.movie_frames_spin.setValue(60)
+        self.movie_frames_spin.setToolTip("Camera-move frames written into new steps.")
+        self._row(outer, "Move frames:", self.movie_frames_spin)
+        self.movie_pause_spin = QSpinBox()
+        self.movie_pause_spin.setRange(0, 2000)
+        self.movie_pause_spin.setValue(20)
+        self.movie_pause_spin.setToolTip("Frames held after arriving, written into new steps.")
+        self._row(outer, "Pause frames:", self.movie_pause_spin)
+        self.movie_blend_combo = QComboBox()
+        self.movie_blend_combo.addItem("dissolve (cross-fade of the style)", "dissolve")
+        self.movie_blend_combo.addItem("cut (switch halfway through the move)", "cut")
+        self._row(outer, "Style change:", self.movie_blend_combo)
+        self.movie_fade_spin = QSpinBox()
+        self.movie_fade_spin.setRange(0, 500)
+        self.movie_fade_spin.setValue(15)
+        self.movie_fade_spin.setToolTip("Length of the dissolve; the camera stands still meanwhile.")
+        self._row(outer, "Dissolve frames:", self.movie_fade_spin)
+        self.movie_fps_spin = QSpinBox()
+        self.movie_fps_spin.setRange(1, 120)
+        self.movie_fps_spin.setValue(25)
+        self._row(outer, "Frame rate:", self.movie_fps_spin)
+        self.movie_output_edit = QLineEdit("figurestyle_movie.mp4")
+        self._row(outer, "Output:", self.movie_output_edit)
+
+        run_row = QHBoxLayout()
+        run_row.setSpacing(4)
+        self.movie_browse_btn = QPushButton("Browse...")
+        self.movie_cmd_btn = QPushButton("Show command")
+        self.movie_cmd_btn.setToolTip("Log the figurestyle movie command (to reuse in a script).")
+        self.movie_record_btn = QPushButton("Record movie")
+        self.movie_record_btn.setToolTip("Renders every frame in the graphics window: do not touch or resize it meanwhile.")
+        for b in (self.movie_browse_btn, self.movie_cmd_btn, self.movie_record_btn):
+            run_row.addWidget(b)
+        outer.addLayout(run_row)
+
+        self.pose_save_btn.clicked.connect(self._on_pose_save)
+        self.pose_list.itemDoubleClicked.connect(lambda item: self._pose_run("view %s", item.text()))
+        self.pose_show_btn.clicked.connect(lambda: self.pose_list.currentItem() and self._pose_run("view %s", self.pose_list.currentItem().text()))
+        self.pose_rename_btn.clicked.connect(self._on_pose_rename)
+        self.pose_delete_btn.clicked.connect(self._on_pose_delete)
+        self.pose_refresh_btn.clicked.connect(self._refresh_poses)
+        self.pose_add_btn.clicked.connect(self._on_pose_add_steps)
+        self._refresh_poses()
+        self.movie_add_btn.clicked.connect(self._on_movie_add)
+        self.movie_del_btn.clicked.connect(lambda: self.movie_steps.takeItem(self.movie_steps.currentRow()))
+        self.movie_up_btn.clicked.connect(lambda: self._on_movie_move(-1))
+        self.movie_down_btn.clicked.connect(lambda: self._on_movie_move(1))
+        self.movie_browse_btn.clicked.connect(self._on_movie_browse)
+        self.movie_cmd_btn.clicked.connect(lambda: self.session.logger.info(self._movie_command()))
+        self.movie_record_btn.clicked.connect(self._on_movie_record)
+        return widget
+
+    # --- movie tab handlers ---
+
+    def _poses(self):
+        """The session's named views (dict name -> NamedView); ChimeraX saves them with the session."""
+        return getattr(getattr(self.session, "_named_views", None), "views", {})
+
+    def _refresh_poses(self):
+        self.pose_list.clear()
+        self.pose_list.addItems(sorted(self._poses()))
+
+    def _pose_run(self, template, name):
+        from chimerax.core.commands import quote_if_necessary
+        try:
+            run(self.session, template % quote_if_necessary(name))
+        except Exception as e:
+            QMessageBox.warning(None, "FigureStyle", str(e))
+        self._refresh_poses()
+
+    def _on_pose_save(self):
+        name = self.pose_name_edit.text().strip()
+        if not name or "|" in name or ";" in name:
+            QMessageBox.warning(None, "FigureStyle", "Give a pose name (without | or ;).")
+            return
+        self._pose_run("view name %s", name)
+
+    def _on_pose_rename(self):
+        item = self.pose_list.currentItem()
+        if item is None:
+            return
+        new, ok = QInputDialog.getText(None, "Rename pose", "New name:", text=item.text())
+        new = new.strip()
+        views = self._poses()
+        if not ok or not new or new == item.text() or "|" in new or ";" in new:
+            return
+        if new in views:
+            QMessageBox.warning(None, "FigureStyle", f"A pose named '{new}' exists.")
+            return
+        views[new] = views.pop(item.text())     # NamedViews has no rename command; steps that use the old name must be edited
+        self._refresh_poses()
+
+    def _on_pose_delete(self):
+        for item in self.pose_list.selectedItems():
+            self._pose_run("view delete %s", item.text())
+
+    def _add_step(self, view, template=None):
+        template = template or (self.current.name if self.current else "-")
+        item = QListWidgetItem(f"{template} | {view} | {self.movie_frames_spin.value()} | {self.movie_pause_spin.value()}")
+        item.setFlags(item.flags() | Qt.ItemIsEditable)
+        self.movie_steps.addItem(item)
+        self.movie_steps.setCurrentItem(item)
+
+    def _on_pose_add_steps(self):
+        for item in sorted(self.pose_list.selectedItems(), key=self.pose_list.row):
+            self._add_step(item.text())
+
+    def _on_movie_add(self):
+        n = 1
+        while f"fsmovie{n}" in self._poses():
+            n += 1
+        run(self.session, f"view name fsmovie{n}")
+        self._refresh_poses()
+        self._add_step(f"fsmovie{n}")
+
+    def _on_movie_move(self, delta):
+        row = self.movie_steps.currentRow()
+        if row < 0 or not 0 <= row + delta < self.movie_steps.count():
+            return
+        item = self.movie_steps.takeItem(row)
+        self.movie_steps.insertItem(row + delta, item)
+        self.movie_steps.setCurrentRow(row + delta)
+
+    def _on_movie_browse(self):
+        path, _ = QFileDialog.getSaveFileName(None, "Save movie", self.movie_output_edit.text(), "Movies (*.mp4 *.mov *.avi *.webm)")
+        if path:
+            self.movie_output_edit.setText(path)
+
+    def _movie_command(self):
+        from chimerax.core.commands import quote_if_necessary
+        steps = "; ".join(self.movie_steps.item(i).text() for i in range(self.movie_steps.count()))
+        return ('figurestyle movie "%s" output %s blend %s fade %d fps %d' % (
+            steps, quote_if_necessary(self.movie_output_edit.text()), self.movie_blend_combo.currentData(),
+            self.movie_fade_spin.value(), self.movie_fps_spin.value()))
+
+    def _on_movie_record(self):
+        try:
+            run(self.session, self._movie_command())
+        except Exception as e:
+            QMessageBox.warning(None, "FigureStyle", f"Could not record movie: {e}")
 
     # --- template list handling ---
 
@@ -688,6 +978,29 @@ class FigureStyleTool(ToolInstance):
         self.bfactor_min_spin.setValue(t.bfactor_min)
         self.bfactor_max_spin.setValue(t.bfactor_max)
         self.bfactor_key_check.setChecked(t.bfactor_key)
+        self.map_color_check.setChecked(t.map_color_mode == "sample")
+        self.map_target_edit.setText(t.map_target)
+        self.map_sample_edit.setText(t.map_sample)
+        self.map_palette_combo.setCurrentText(t.map_palette)
+        self.map_range_edit.setText(t.map_range)
+        self.map_key_check.setChecked(t.map_key)
+        self.map_show_check.setChecked(t.map_show)
+        self.map_style_combo.setCurrentText(t.map_style)
+        self.map_level_mode_combo.setCurrentText(t.map_level_mode)
+        self.map_level_spin.setValue(t.map_level)
+        self.map_color_edit.setText(t.map_color)
+        self.map_transp_spin.setValue(t.map_transparency)
+        self.map_bright_spin.setValue(t.map_brightness)
+        self.map_square_check.setChecked(t.map_square_mesh)
+        self.map_dust_spin.setValue(t.map_dust_size)
+        self.map_zone_edit.setText(t.map_zone_model)
+        self.map_zone_range_spin.setValue(t.map_zone_range)
+        self.map2_target_edit.setText(t.map2_target)
+        self.map2_style_combo.setCurrentText(t.map2_style)
+        self.map2_level_mode_combo.setCurrentText(t.map2_level_mode)
+        self.map2_level_spin.setValue(t.map2_level)
+        self.map2_color_edit.setText(t.map2_color)
+        self.map2_transp_spin.setValue(t.map2_transparency)
 
     def _form_to_template(self, name):
         return FigureStyleTemplate(
@@ -731,6 +1044,29 @@ class FigureStyleTool(ToolInstance):
             bfactor_min=self.bfactor_min_spin.value(),
             bfactor_max=self.bfactor_max_spin.value(),
             bfactor_key=self.bfactor_key_check.isChecked(),
+            map_color_mode="sample" if self.map_color_check.isChecked() else "none",
+            map_target=self.map_target_edit.text().strip() or "#1",
+            map_sample=self.map_sample_edit.text().strip() or "#2",
+            map_palette=self.map_palette_combo.currentText().strip() or "cividis",
+            map_range=self.map_range_edit.text().strip(),
+            map_key=self.map_key_check.isChecked(),
+            map_show=self.map_show_check.isChecked(),
+            map_style=self.map_style_combo.currentText(),
+            map_level_mode=self.map_level_mode_combo.currentText(),
+            map_level=self.map_level_spin.value(),
+            map_color=self.map_color_edit.text().strip() or "#b0c4de",
+            map_transparency=self.map_transp_spin.value(),
+            map_brightness=self.map_bright_spin.value(),
+            map_square_mesh=self.map_square_check.isChecked(),
+            map_dust_size=self.map_dust_spin.value(),
+            map_zone_model=self.map_zone_edit.text().strip(),
+            map_zone_range=self.map_zone_range_spin.value(),
+            map2_target=self.map2_target_edit.text().strip(),
+            map2_style=self.map2_style_combo.currentText(),
+            map2_level_mode=self.map2_level_mode_combo.currentText(),
+            map2_level=self.map2_level_spin.value(),
+            map2_color=self.map2_color_edit.text().strip() or "#ff8c00",
+            map2_transparency=self.map2_transp_spin.value(),
             image_width=self.width_spin.value(),
             image_height=self.height_spin.value(),
             supersample=int(self.supersample_combo.currentText()),
@@ -839,8 +1175,7 @@ class FigureStyleTool(ToolInstance):
     def _on_apply(self):
         name = self.current.name if self.current else "Untitled"
         t = self._form_to_template(name).resolve_for_session(self.session)
-        for cmd in t.to_cxc():
-            run(self.session, cmd)
+        run_commands(self.session, t.to_cxc())
 
     def _on_save_image(self):
         name = self.current.name if self.current else "Untitled"

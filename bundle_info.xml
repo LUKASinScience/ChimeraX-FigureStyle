@@ -1,4 +1,4 @@
-<BundleInfo name="ChimeraX-FigureStyle" version="1.1.0"
+<BundleInfo name="ChimeraX-FigureStyle" version="1.3.0"
             package="chimerax.figure_style"
             minSessionVersion="1" maxSessionVersion="1">
   <Author>Lukas W. Bauer (AI-assisted development by Claude, Anthropic)</Author>
@@ -39,6 +39,11 @@
       General :: Apply a FigureStyle template and save an image</ChimeraXClassifier>
     <ChimeraXClassifier>ChimeraX :: Command :: figurestyle set ::
       General :: Change fields of an existing FigureStyle template</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle movie ::
+      General :: Record a film from steps of FigureStyle template, saved view, frames and pause</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle symaxes :: Depiction :: Draw the symmetry axes (C3, D2, ...) of an oligomer or density map</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle symview :: Depiction :: Turn the view to look along a symmetry axis</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: figurestyle symalign :: Depiction :: Move one oligomer or map onto another so their symmetry axes coincide</ChimeraXClassifier>
     <PythonClassifier>License :: OSI Approved :: MIT License</PythonClassifier>
   </Classifiers>
   <Providers manager="toolbar">

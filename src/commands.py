@@ -1,10 +1,12 @@
 import dataclasses
 import json
 
-from chimerax.core.commands import BoolArg, CmdDesc, FloatArg, IntArg, StringArg, register
+from chimerax.core.commands import BoolArg, CmdDesc, EnumOf, FloatArg, Int2Arg, IntArg, SaveFileNameArg, StringArg, register
 
 
-def figurestyle_apply(session, name):
+def figurestyle_apply(session, name, map=None, map2=None, sample=None, model=None):
+    """map/map2/sample/model override the template's map_target / map2_target / map_sample / map_zone_model
+    (so reliontree can apply a map template to whatever model ids it just opened)."""
     from .style_model import load_templates
     templates = {t.name: t for t in load_templates()}
     if name not in templates:
@@ -12,34 +14,45 @@ def figurestyle_apply(session, name):
         return
     from chimerax.core.commands import run
     t = templates[name].resolve_for_session(session)
-    for cmd in t.to_cxc():
-        run(session, cmd)
+    over = {k: v for k, v in (("map_target", map), ("map2_target", map2), ("map_sample", sample),
+                              ("map_zone_model", model)) if v}
+    if over:
+        t = dataclasses.replace(t, **over)
+    from .style_model import run_commands
+    run_commands(session, t.to_cxc())
 
 
-apply_desc = CmdDesc(required=[("name", StringArg)], synopsis="Apply a FigureStyle template")
+apply_desc = CmdDesc(required=[("name", StringArg)],
+                     keyword=[("map", StringArg), ("map2", StringArg), ("sample", StringArg), ("model", StringArg)],
+                     synopsis="Apply a FigureStyle template (optionally on given map/model specs)")
 register("figurestyle apply", apply_desc, figurestyle_apply)
 
 
-def figurestyle_list(session):
+def figurestyle_list(session, json_file=None):
     from .style_model import load_templates
+    from . import jsonout
     names = [t.name for t in load_templates()]
+    jsonout.write(json_file, "figurestyle list", {"templates": names})
     session.logger.info("FigureStyle templates: " + ", ".join(names))
 
 
-list_desc = CmdDesc(synopsis="List FigureStyle template names")
+list_desc = CmdDesc(keyword=[("json_file", SaveFileNameArg)], synopsis="List FigureStyle template names")
 register("figurestyle list", list_desc, figurestyle_list)
 
 
-def figurestyle_info(session, name):
+def figurestyle_info(session, name, json_file=None):
     from .style_model import load_templates
+    from . import jsonout
     templates = {t.name: t for t in load_templates()}
     if name not in templates:
         session.logger.error(f"FigureStyle: no template named '{name}'")
+        jsonout.write(json_file, "figurestyle info", error=f"no template named '{name}'")
         return
+    jsonout.write(json_file, "figurestyle info", {"template": dataclasses.asdict(templates[name])})
     session.logger.info(json.dumps(dataclasses.asdict(templates[name]), indent=2))
 
 
-info_desc = CmdDesc(required=[("name", StringArg)], synopsis="Show a FigureStyle template's settings as JSON")
+info_desc = CmdDesc(required=[("name", StringArg)], keyword=[("json_file", SaveFileNameArg)], synopsis="Show a FigureStyle template's settings as JSON")
 register("figurestyle info", info_desc, figurestyle_info)
 
 
@@ -90,8 +103,8 @@ def figurestyle_save_image(session, name, path):
         session.logger.error(f"FigureStyle: no template named '{name}'")
         return
     t = templates[name].resolve_for_session(session)
-    for cmd in t.to_cxc():
-        run(session, cmd)
+    from .style_model import run_commands
+    run_commands(session, t.to_cxc())
     run(session, t.export_cmd(path))
 
 
@@ -99,6 +112,72 @@ save_image_desc = CmdDesc(
     required=[("name", StringArg), ("path", StringArg)],
     synopsis="Apply a FigureStyle template to the current session and save an image")
 register("figurestyle saveImage", save_image_desc, figurestyle_save_image)
+
+
+def figurestyle_movie(session, steps, output=None, frames=60, pause=0, blend="dissolve", fade=15, fps=25,
+                      supersample=1, size=None, dry_run=False, json_file=None):
+    """Film from steps `template | view | frames | pause; ...` (see movie_plan.py). Views are saved with `view name X`."""
+    from . import jsonout, movie_plan as mp
+    from .style_model import load_templates, run_commands
+    from chimerax.core.commands import run, quote_if_necessary
+    from chimerax.core.errors import UserError
+    try:
+        parsed = mp.parse_steps(steps)
+        templates = {t.name: t for t in load_templates()}
+        views = getattr(getattr(session, "_named_views", None), "views", {})
+        errors = mp.check_names(parsed, templates, views)
+        if errors:
+            raise ValueError("; ".join(errors))
+        ops = mp.plan(parsed, frames, pause, blend, fade)
+        mp.check_size(size)
+    except ValueError as exc:
+        jsonout.write(json_file, "figurestyle movie", error=str(exc))
+        raise UserError("FigureStyle movie: %s" % exc)
+    n = mp.frame_count(ops)
+    info = {"steps": [dataclasses.asdict(s) for s in parsed], "frames": n, "fps": fps, "seconds": round(n / fps, 2),
+            "output": output, "dry_run": dry_run}
+    session.logger.info("FigureStyle movie: %d steps, %d frames, %.1f s at %d fps" % (len(parsed), n, n / fps, fps))
+    if dry_run:
+        jsonout.write(json_file, "figurestyle movie", info)
+        return
+    if not output:
+        raise UserError("FigureStyle movie: give 'output <file.mp4>' (or use 'dryRun true')")
+    old_size = tuple(session.main_view.window_size)
+    if size and tuple(size) != old_size:
+        run(session, "windowsize %d %d" % tuple(size))   # restored in the finally below
+        got = tuple(session.main_view.window_size)
+        if got != tuple(size):
+            session.logger.warning("FigureStyle movie: the window could not be set to %d x %d (screen limit?), recording at %d x %d"
+                                   % (tuple(size) + got))
+    run(session, "movie record supersample %d" % supersample)
+    try:
+        for op in ops:
+            if op[0] == "template":
+                run_commands(session, templates[op[1]].resolve_for_session(session).to_cxc())
+            elif op[0] == "view":
+                run(session, "view %s %d" % (quote_if_necessary(op[1]), op[2]) if op[2] else "view %s" % quote_if_necessary(op[1]))
+            elif op[0] == "wait":
+                run(session, "wait %d" % op[1])
+            else:
+                run(session, "movie crossfade %d" % op[1])
+        run(session, "movie encode %s framerate %d" % (quote_if_necessary(output), fps))
+    except Exception as exc:
+        run(session, "movie abort")
+        jsonout.write(json_file, "figurestyle movie", error=str(exc))
+        raise
+    finally:
+        if size and tuple(session.main_view.window_size) != old_size:
+            run(session, "windowsize %d %d" % old_size)
+    jsonout.write(json_file, "figurestyle movie", info)
+    session.logger.info("FigureStyle movie: encoding %s (ffmpeg runs in the background)" % output)
+
+
+movie_desc = CmdDesc(
+    required=[("steps", StringArg)],
+    keyword=[("output", SaveFileNameArg), ("frames", IntArg), ("pause", IntArg), ("blend", EnumOf(("dissolve", "cut"))),
+             ("fade", IntArg), ("fps", IntArg), ("supersample", IntArg), ("size", Int2Arg), ("dry_run", BoolArg), ("json_file", SaveFileNameArg)],
+    synopsis="Record a film from steps of FigureStyle template, saved view, frames and pause")
+register("figurestyle movie", movie_desc, figurestyle_movie)
 
 
 # Practical subset of FigureStyleTemplate fields exposed for headless/LLM editing —
@@ -122,6 +201,9 @@ _SET_KEYWORDS = [
     ("image_height", IntArg),
     ("supersample", IntArg),
     ("image_format", StringArg),
+    ("map_show", BoolArg), ("map_style", StringArg), ("map_level_mode", StringArg), ("map_level", FloatArg),
+    ("map_color", StringArg), ("map_transparency", FloatArg), ("map_dust_size", FloatArg),
+    ("map2_target", StringArg), ("map2_level", FloatArg), ("map2_transparency", FloatArg),
 ]
 
 
@@ -145,3 +227,5 @@ set_desc = CmdDesc(
     required=[("name", StringArg)], keyword=_SET_KEYWORDS,
     synopsis="Change fields of an existing FigureStyle template")
 register("figurestyle set", set_desc, figurestyle_set)
+
+from . import symcmds  # noqa: E402,F401  (registers figurestyle symaxes / symview / symalign)

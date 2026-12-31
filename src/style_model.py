@@ -2,6 +2,37 @@ import json
 import pathlib
 from dataclasses import asdict, dataclass, fields, replace
 
+# Perceptually uniform, colorblind-friendly palettes. ChimeraX (1.11) doesn't ship these by
+# name, so they are written out as 9 evenly spaced hex stops that `palette` accepts directly
+# (sampled from matplotlib's CC0 viridis family).
+NAMED_PALETTES = {
+    "viridis": "#440154:#472d7b:#3b528b:#2c728e:#21918c:#28ae80:#5ec962:#addc30:#fde725",
+    "cividis": "#00224e:#1a386f:#434e6c:#61656f:#7d7c78:#9b9476:#bcae6c:#dec958:#fee838",
+    "magma": "#000004:#1d1147:#51127c:#832681:#b73779:#e75263:#fc8961:#fec488:#fcfdbf",
+    "plasma": "#0d0887:#4c02a1:#7e03a8:#aa2395:#cc4778:#e66c5c:#f89540:#fdc527:#f0f921",
+    "inferno": "#000004:#210c4a:#57106e:#8a226a:#bc3754:#e45a31:#f98e09:#f9cb35:#fcffa4",
+}
+
+
+def run_commands(session, commands) -> list:
+    """Run a template's ChimeraX commands one by one. A command that fails (for example `color sample` when the second
+    map is not open) is logged as a warning and the rest still run, so the style is applied as far as possible.
+    Returns the list of commands that failed."""
+    from chimerax.core.commands import run
+    failed = []
+    for cmd in commands:
+        try:
+            run(session, cmd)
+        except Exception as exc:
+            session.logger.warning("FigureStyle: '%s' failed: %s" % (cmd, exc))
+            failed.append(cmd)
+    return failed
+
+
+def resolve_palette(name: str) -> str:
+    """Expand one of our palette names to hex stops; anything else is a ChimeraX palette as-is."""
+    return NAMED_PALETTES.get(name, name)
+
 
 @dataclass
 class FigureStyleTemplate:
@@ -62,6 +93,33 @@ class FigureStyleTemplate:
     bfactor_min: float = 0.0
     bfactor_max: float = 40.0
     bfactor_key: bool = True
+
+    # Density map coloring (e.g. a map surface colored by a local-resolution map)
+    map_color_mode: str = "none"      # "none" | "sample"
+    map_target: str = "#1"            # map whose surface gets colored
+    map_sample: str = "#2"            # map whose values are sampled (e.g. a local-resolution map)
+    map_palette: str = "cividis"      # a NAMED_PALETTES name or any ChimeraX palette
+    map_range: str = ""               # "min,max" in the sampled map's units; empty = ChimeraX default
+    map_key: bool = True
+
+    # Density map display (all off by default, so older templates load unchanged)
+    map_show: bool = False            # apply the map display below to map_target
+    map_style: str = "surface"        # "surface" | "mesh" | "image"
+    map_level_mode: str = "sd"        # "sd" (sdLevel) | "rms" (rmsLevel) | "level" (absolute); ignored for "image"
+    map_level: float = 3.0            # a starting point, not a rule: choose per map (volume/molecular weight, legend)
+    map_color: str = "#b0c4de"
+    map_transparency: float = 0.0     # 0 opaque .. 1 invisible
+    map_brightness: float = 1.0
+    map_square_mesh: bool = True
+    map_dust_size: float = 0.0        # surface dust size in A; 0 = off
+    map_zone_model: str = ""          # model spec; show the map only within map_zone_range of it ("" = off)
+    map_zone_range: float = 3.0
+    map2_target: str = ""             # optional second map (mask, half map); "" = off
+    map2_style: str = "mesh"
+    map2_level_mode: str = "sd"
+    map2_level: float = 3.0
+    map2_color: str = "#ff8c00"
+    map2_transparency: float = 0.7
 
     # Export
     image_width: int = 2400
@@ -149,11 +207,11 @@ class FigureStyleTemplate:
             else:
                 cmds.append(f"color {self.color_single}")
         elif self.color_mode == "chain":
-            cmds.append(f"rainbow palette {self.color_palette}")
+            cmds.append(f"rainbow palette {resolve_palette(self.color_palette)}")
         elif self.color_mode == "bfactor":
             key = "true" if self.bfactor_key else "false"
             cmds.append(
-                f"color bfactor palette {self.bfactor_palette} "
+                f"color bfactor palette {resolve_palette(self.bfactor_palette)} "
                 f"range {self.bfactor_min},{self.bfactor_max} key {key}"
             )
         elif self.color_mode == "heteroatom":
@@ -161,6 +219,41 @@ class FigureStyleTemplate:
         elif self.color_mode == "alphafold":
             cmds.append("color bfactor palette alphafold range 0,100 key true")
 
+        if self.map_color_mode == "sample":
+            rng = f" range {self.map_range.strip()}" if self.map_range.strip() else ""
+            cmds.append(
+                f"color sample {self.map_target} map {self.map_sample} "
+                f"palette {resolve_palette(self.map_palette)}{rng} key {'true' if self.map_key else 'false'}"
+            )
+
+        cmds += self._map_cmds()
+        return cmds
+
+    def _map_cmds(self) -> list[str]:
+        """Density display of map_target (and map2_target). Nothing unless map_show / map2_target is set."""
+        cmds = []
+        for on, spec, style, mode, level, color, transp in (
+            (self.map_show, self.map_target, self.map_style, self.map_level_mode, self.map_level, self.map_color,
+             self.map_transparency),
+            (bool(self.map2_target.strip()), self.map2_target, self.map2_style, self.map2_level_mode, self.map2_level,
+             self.map2_color, self.map2_transparency),
+        ):
+            if not on:
+                continue
+            lv = ""
+            if style != "image":
+                lv = {"sd": " sdLevel ", "rms": " rmsLevel ", "level": " level "}.get(mode, " sdLevel ") + f"{level}"
+            cmd = f"volume {spec} show style {style}{lv} color {color} transparency {transp}"
+            if spec == self.map_target:
+                if self.map_brightness != 1.0:       # 1.0 is ChimeraX's default; sending it lightened the color (checked)
+                    cmd += f" brightness {self.map_brightness}"
+                if style == "mesh":
+                    cmd += f" squareMesh {'true' if self.map_square_mesh else 'false'}"
+            cmds.append(cmd)
+            if style != "image" and spec == self.map_target and self.map_dust_size > 0:
+                cmds.append(f"surface dust {spec} size {self.map_dust_size}")
+            if spec == self.map_target and self.map_zone_model.strip():
+                cmds.append(f"volume zone {spec} nearAtoms {self.map_zone_model.strip()} range {self.map_zone_range}")
         return cmds
 
     def export_cmd(self, path: str) -> str:
@@ -222,6 +315,15 @@ DEFAULT_TEMPLATES = [
         image_width=1800, image_height=1800, supersample=2,
     ),
     FigureStyleTemplate(
+        name="Cryo-EM Local Resolution",
+        lighting="soft", lighting_shadows=False, bg_color="#ffffff", transparent_bg=True,
+        silhouettes=True, silhouette_width=2.0,
+        camera_mode="ortho",
+        show_cartoon=False, show_atoms=False, show_surface=False,
+        map_color_mode="sample", map_target="#1", map_sample="#2", map_palette="cividis", map_key=True,
+        image_width=2400, image_height=2400, supersample=4,
+    ),
+    FigureStyleTemplate(
         name="Minimal Ribbon",
         lighting="soft", lighting_shadows=False, bg_color="#ffffff", transparent_bg=False,
         silhouettes=False, silhouette_width=1.0,
@@ -246,6 +348,53 @@ DEFAULT_TEMPLATES = [
         image_width=2400, image_height=2400, supersample=4,
     ),
 ]
+
+
+# Added in 1.2 for density maps. load_templates() appends them to an older template file once.
+# (ponytail: a built-in you delete comes back on the next load; add a seen-marker if that annoys.)
+MAP_TEMPLATES = [
+    FigureStyleTemplate(
+        name="Cryo-EM Publication Surface",
+        lighting="soft", bg_color="#ffffff", transparent_bg=True, silhouettes=True, silhouette_width=1.0,
+        show_cartoon=False, show_atoms=False, show_surface=False,
+        map_show=True, map_style="surface", map_level_mode="sd", map_level=3.0, map_color="#b0c4de", map_dust_size=5.0,
+        image_width=2400, image_height=2400, supersample=4,
+    ),
+    FigureStyleTemplate(
+        name="Mesh over Model",
+        lighting="simple", bg_color="#ffffff", silhouettes=False,
+        show_cartoon=True, show_atoms=True, atom_style="stick",
+        map_show=True, map_style="mesh", map_level_mode="sd", map_level=3.0, map_color="#5b8def",
+        map_zone_model="#2", map_zone_range=2.5,
+        image_width=2400, image_height=2400, supersample=4,
+    ),
+    FigureStyleTemplate(
+        name="Half-map comparison",
+        lighting="soft", bg_color="#ffffff", silhouettes=True, silhouette_width=1.0,
+        show_cartoon=False, show_atoms=False, show_surface=False,
+        map_show=True, map_target="#1", map_style="surface", map_level_mode="sd", map_level=3.0, map_color="#b0c4de",
+        map2_target="#2", map2_style="surface", map2_level_mode="sd", map2_level=3.0, map2_color="#e8a0a0",
+        map2_transparency=0.0,
+        image_width=2400, image_height=2400, supersample=4,
+    ),
+    FigureStyleTemplate(
+        name="Tomogram slice",
+        lighting="flat", bg_color="#000000", silhouettes=False, camera_mode="ortho",
+        show_cartoon=False, show_atoms=False, show_surface=False,
+        map_show=True, map_style="image", map_color="#ffffff", map_transparency=0.5,
+        image_width=2400, image_height=2400, supersample=2,
+    ),
+    FigureStyleTemplate(
+        name="Mask overlay",
+        lighting="soft", bg_color="#ffffff", silhouettes=False,
+        show_cartoon=False, show_atoms=False, show_surface=False,
+        map_show=True, map_style="surface", map_level_mode="sd", map_level=3.0, map_color="#b0c4de",
+        map2_target="#2", map2_style="surface", map2_level_mode="level", map2_level=0.5, map2_color="#ff8c00",
+        map2_transparency=0.75,   # a mesh of a soft mask is a dense grid; a faint surface reads better (checked on a real mask)
+        image_width=2400, image_height=2400, supersample=4,
+    ),
+]
+DEFAULT_TEMPLATES += MAP_TEMPLATES
 
 
 def _template_path() -> pathlib.Path:
@@ -280,7 +429,13 @@ def load_templates() -> list[FigureStyleTemplate]:
     if not path.exists():
         save_templates(DEFAULT_TEMPLATES)
         return list(DEFAULT_TEMPLATES)
-    return import_templates(path)
+    templates = import_templates(path)
+    have = {t.name for t in templates}
+    missing = [t for t in MAP_TEMPLATES if t.name not in have]
+    if missing:
+        templates += missing
+        save_templates(templates)
+    return templates
 
 
 def save_templates(templates: list[FigureStyleTemplate]) -> None:
